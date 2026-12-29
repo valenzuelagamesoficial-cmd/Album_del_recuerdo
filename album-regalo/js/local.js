@@ -141,6 +141,7 @@ export async function api(path, { method = 'GET', json, body } = {}) {
         track_id: json.trackId,
         photos: json.photos,
         mine: state.recipient,
+        uid: state.memories.find((m) => m.id === Number(id))?.uid || crypto.randomUUID(),
       };
       state.memories = [...state.memories.filter((m) => m.id !== memory.id), memory];
     }
@@ -175,6 +176,57 @@ export async function backupZip() {
     { name: 'album.json', blob: new Blob([JSON.stringify(manifest)]) },
     ...files.map((f) => ({ name: `archivos/${f.id}.${f.ext}`, blob: f.blob })),
   ]);
+}
+
+/** Ella: empaqueta solo lo que agregó, para enviárselo a quien creó el álbum. */
+export async function shareZip() {
+  const state = await readState();
+  const memories = state.memories.filter((m) => m.mine);
+  if (!memories.length && !state.messages.length) throw new Error('Todavía no has agregado recuerdos ni mensajes.');
+  for (const memory of memories) memory.uid ||= crypto.randomUUID();
+  await writeState(state);
+  const used = new Set(memories.flatMap((m) => [...m.photos, m.track_id]));
+  const files = (await allFiles()).filter((f) => used.has(f.id));
+  const manifest = {
+    format: 'album-enfermeria-aportes', memories, messages: state.messages,
+    files: files.map(({ id, kind, ext, name }) => ({ id, kind, name, filename: `${id}.${ext}` })),
+  };
+  return makeZip([
+    { name: 'album.json', blob: new Blob([JSON.stringify(manifest)]) },
+    ...files.map((f) => ({ name: `archivos/${f.id}.${f.ext}`, blob: f.blob })),
+  ]);
+}
+
+/** Quien creó el álbum: suma lo que ella envió, sin borrar nada. */
+export async function mergeShared(blob) {
+  const zip = readZip(await blob.arrayBuffer());
+  const manifest = zip.has('album.json') && JSON.parse(new TextDecoder().decode(zip.get('album.json')));
+  if (manifest?.format !== 'album-enfermeria-aportes') throw new Error('Ese no es el archivo que ella envía.');
+  const state = (await readState()) || emptyState();
+  if (state.recipient) throw new Error('Esta acción es solo para quien creó el álbum.');
+  const files = manifest.files.map((f) => {
+    const data = zip.get(`archivos/${f.filename}`);
+    if (!data) throw new Error('Al archivo le faltan fotografías.');
+    const ext = f.filename.split('.').pop();
+    return { id: f.id, kind: f.kind, name: f.name, ext, blob: new Blob([data], { type: MIME[ext] }) };
+  });
+  let added = 0;
+  for (const memory of manifest.memories) {
+    const index = state.memories.findIndex((m) => m.uid === memory.uid);
+    if (index >= 0) state.memories[index] = { ...memory, id: state.memories[index].id, mine: false };
+    else { state.memories.push({ ...memory, id: state.nextId++, mine: false }); added++; }
+  }
+  for (const message of manifest.messages) {
+    if (!state.messages.some((m) => m.name === message.name && m.body === message.body && m.created_at === message.created_at)) {
+      state.messages.push({ ...message, id: state.nextId++ });
+    }
+  }
+  await transaction(['files', 'state'], 'readwrite', (tx) => {
+    files.forEach((f) => tx.objectStore('files').put(f));
+    tx.objectStore('state').put(state, 'album');
+  });
+  await cleanPhotos(state);
+  return added;
 }
 
 export async function photosZip() {
@@ -216,7 +268,8 @@ async function restore(buffer, recipient) {
   }
   messages.sort((a, b) => a.created_at.localeCompare(b.created_at));
   // También se conservan sus propios recuerdos, con sus fotos y canciones.
-  const memories = [...manifest.memories];
+  const sent = new Set((previous?.memories || []).filter((m) => m.mine && m.uid).map((m) => m.uid));
+  const memories = manifest.memories.filter((m) => !sent.has(m.uid)); // evita duplicar los que ella envió
   for (const memory of previous?.memories || []) {
     if (memory.mine) memories.push({ ...memory, id: nextId++ });
   }

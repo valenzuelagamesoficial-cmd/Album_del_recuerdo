@@ -2,7 +2,7 @@ import { $, el, api, busy, toast, state, openModal, closeModal, confirmAction, f
 import { editMemory, deleteMemory } from './timeline.js';
 import { deleteMessage } from './messages.js';
 import { preparePhoto, upload } from './upload.js';
-import { backupZip, makeGift } from './local.js';
+import { backupZip, makeGift, mergeShared } from './local.js';
 
 const small = (textContent, onclick, kind = 'soft') => el('button', { type: 'button', className: `btn btn-${kind} btn-small`, textContent, onclick });
 const section = (title, ...children) => el('section', { className: 'panel-section' }, el('h3', { textContent: title }), ...children);
@@ -63,6 +63,17 @@ export function openPanel() {
     },
   });
 
+  const shared = el('input', {
+    type: 'file', accept: '.zip', name: 'shared',
+    onchange: () => busy('Agregando sus recuerdos…', async () => {
+      if (!shared.files[0]) return;
+      const added = await mergeShared(shared.files[0]);
+      await state.reload();
+      openPanel();
+      toast(`Listo 💙 Recuerdos nuevos: ${added}`);
+    }),
+  });
+
   const remove = async (action) => { if (await action) openPanel(); };
 
   openModal('Editar el álbum', el('div', {},
@@ -98,6 +109,7 @@ export function openPanel() {
       el('div', { className: 'actions' }, el('button', { className: 'btn btn-primary', textContent: 'Guardar textos' }))),
       el('form', { className: 'stack' }, el('label', {}, 'Imagen de portada', coverInput)),
       album.cover && small('Quitar portada', () => saveSettings({ coverId: null }, 'Portada quitada.'))),
+    section('📥 Lo que ella agregó', el('form', { className: 'stack' }, el('label', {}, 'Elige el archivo mis-recuerdos.zip que te envió', shared))),
     section('🎁 Crear el regalo',
       el('p', { textContent: 'Elige una palabra secreta que solo ustedes sepan. Se descargará el archivo regalo.album.' }),
       el('form', {

@@ -6,7 +6,7 @@ import { renderTimeline } from './timeline.js';
 import { initMessages, renderMessages } from './messages.js';
 import { initAdmin } from './admin.js';
 import { downloadPdf } from './pdf.js';
-import { photosZip, backupZip } from './local.js';
+import { photosZip, backupZip, shareZip } from './local.js';
 
 function render() {
   const { album } = state;
@@ -33,6 +33,7 @@ function render() {
   for (const node of document.querySelectorAll('.admin-only')) node.hidden = !album.admin;
   $('#admin-btn').hidden = !album.admin;
   $('#update-btn').hidden = !album.recipient;
+  $('#share-btn').hidden = !album.recipient;
   setTracks();
   renderTimeline();
   renderGallery();
@@ -116,6 +117,10 @@ initAdmin();
 
 $('#start-btn').addEventListener('click', start);
 $('#update-btn').addEventListener('click', updateForm);
+$('#share-btn').addEventListener('click', () => busy('Preparando tus recuerdos…', async () => {
+  saveBlob(await shareZip(), 'mis-recuerdos.zip');
+  toast('Archivo guardado en Descargas. Envíalo por WhatsApp como documento 📎');
+}));
 $('#unlock-form').addEventListener('submit', start);
 $('#pdf-btn').addEventListener('click', () => {
   if (!state.album.memories.length) return toast('Agrega al menos un recuerdo para crear el PDF.', 'error');
