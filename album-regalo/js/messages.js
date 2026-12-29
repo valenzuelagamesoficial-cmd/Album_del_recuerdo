@@ -25,6 +25,10 @@ export function renderMessages() {
       !message.approved && el('span', { className: 'badge', textContent: 'Pendiente de aprobación' }),
       el('p', { textContent: message.body }),
       el('footer', {}, el('strong', { textContent: `💌 ${message.name}` }), el('time', { dateTime: message.createdAt, textContent: formatDate(message.createdAt) })),
+      el('div', { className: 'card-actions' }, el('a', {
+        className: 'btn btn-soft btn-small', target: '_blank', rel: 'noopener', textContent: '📲 Enviar por WhatsApp',
+        href: `https://wa.me/?text=${encodeURIComponent(`💌 Mensaje de ${message.name} en nuestro álbum:\n\n${message.body}`)}`,
+      })),
       admin && el('div', { className: 'card-actions' },
         !message.approved && el('button', { className: 'btn btn-soft btn-small', textContent: 'Aprobar', onclick: () => approveMessage(message) }),
         el('button', { className: 'btn btn-danger btn-small', textContent: 'Eliminar', onclick: () => deleteMessage(message) })))))
