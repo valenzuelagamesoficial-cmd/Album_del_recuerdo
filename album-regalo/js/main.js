@@ -1,4 +1,4 @@
-import { $, api, busy, loading, toast, state, saveBlob } from './core.js';
+import { $, el, api, busy, loading, toast, state, saveBlob, openModal, closeModal } from './core.js';
 import { initEffects, burstHearts } from './effects.js';
 import { initPlayer, setTracks, playTrack } from './player.js';
 import { initGallery, renderGallery, allPhotos } from './gallery.js';
@@ -32,6 +32,7 @@ function render() {
   ].join(' · ');
   for (const node of document.querySelectorAll('.admin-only')) node.hidden = !album.admin;
   $('#admin-btn').hidden = !album.admin;
+  $('#update-btn').hidden = !album.recipient;
   setTracks();
   renderTimeline();
   renderGallery();
@@ -77,6 +78,36 @@ async function start(event) {
   enter();
 }
 
+function updateForm() {
+  const word = el('input', { type: 'password', name: 'word', required: true, autocomplete: 'off' });
+  const error = el('p', { className: 'form-error', role: 'alert' });
+  const submit = el('button', { className: 'btn btn-primary', textContent: 'Actualizar álbum' });
+  openModal('Buscar recuerdos nuevos', el('form', {
+    className: 'stack',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      error.textContent = '';
+      submit.disabled = true;
+      try {
+        loading('Buscando recuerdos…');
+        await api('/api/update', { method: 'POST', json: { code: word.value } });
+        await state.reload();
+        closeModal();
+        toast('Álbum actualizado 💙');
+        burstHearts();
+      } catch (problem) {
+        error.textContent = problem.message;
+      } finally {
+        loading('');
+        submit.disabled = false;
+      }
+    },
+  },
+  el('label', {}, 'Nuestra palabra secreta', word),
+  error,
+  el('div', { className: 'actions' }, submit)));
+}
+
 initEffects();
 initPlayer();
 initGallery();
@@ -84,6 +115,7 @@ initMessages();
 initAdmin();
 
 $('#start-btn').addEventListener('click', start);
+$('#update-btn').addEventListener('click', updateForm);
 $('#unlock-form').addEventListener('submit', start);
 $('#pdf-btn').addEventListener('click', () => {
   if (!state.album.memories.length) return toast('Agrega al menos un recuerdo para crear el PDF.', 'error');

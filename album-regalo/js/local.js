@@ -67,6 +67,7 @@ async function album() {
     title: state.settings.title || DEFAULTS.title,
     subtitle: state.settings.subtitle || DEFAULTS.subtitle,
     admin: !state.recipient,
+    recipient: state.recipient,
     locked: false,
     cover: ref(files.get(state.settings.cover_id)),
     welcomeTrack: ref(files.get(state.settings.welcome_track_id)),
@@ -98,18 +99,30 @@ export async function api(path, { method = 'GET', json, body } = {}) {
   const url = new URL(path, 'http://local');
   if (url.pathname === '/api/album') return album();
   if (url.pathname === '/api/unlock') return openGift(json.code);
-  if (url.pathname === '/api/restore') return restore(await body.arrayBuffer(), false);
+  if (url.pathname === '/api/update') return openGift(json.code);
+  if (url.pathname === '/api/restore') {
+    if ((await readState())?.recipient) throw new Error('Esta acción es solo para quien creó el álbum.');
+    return restore(await body.arrayBuffer(), false);
+  }
 
   const state = (await readState()) || emptyState();
   const [, , resource, id] = url.pathname.split('/');
   navigator.storage?.persist?.().catch(() => {});
+
+  // En el regalo, ella puede agregar recuerdos y cambiar los suyos; los demás quedan protegidos.
+  if (state.recipient) {
+    const own = state.memories.find((m) => m.id === Number(id))?.mine;
+    if (resource === 'settings' || resource === 'tracks' || (resource === 'memories' && id && !own)) {
+      throw new Error('Esta parte del regalo no se puede modificar.');
+    }
+  }
 
   if (resource === 'files') {
     const kind = url.searchParams.get('kind');
     const original = url.searchParams.get('name') || (kind === 'photo' ? 'foto' : 'canción');
     const ext = extension(body, original);
     if (!MIME[ext]?.startsWith(kind === 'photo' ? 'image/' : 'audio/')) throw new Error('Formato de archivo no admitido.');
-    const file = { id: crypto.randomUUID(), kind, ext, name: original.replace(/\.[a-z0-9]{2,4}$/i, ''), blob: new Blob([body], { type: MIME[ext] }) };
+    const file = { id: crypto.randomUUID(), mine: state.recipient, kind, ext, name: original.replace(/\.[a-z0-9]{2,4}$/i, ''), blob: new Blob([body], { type: MIME[ext] }) };
     await transaction(['files'], 'readwrite', (tx) => tx.objectStore('files').put(file));
     return ref(file);
   }
@@ -127,6 +140,7 @@ export async function api(path, { method = 'GET', json, body } = {}) {
         decoration: json.decoration,
         track_id: json.trackId,
         photos: json.photos,
+        mine: state.recipient,
       };
       state.memories = [...state.memories.filter((m) => m.id !== memory.id), memory];
     }
@@ -192,8 +206,22 @@ async function restore(buffer, recipient) {
     const ext = f.filename.split('.').pop();
     return { id: f.id, kind: f.kind, name: f.name, ext, blob: new Blob([data], { type: MIME[ext] }) };
   });
-  const ids = [...manifest.memories, ...manifest.messages].map((item) => item.id);
-  const state = { recipient, settings: manifest.settings, memories: manifest.memories, messages: manifest.messages, nextId: Math.max(0, ...ids) + 1 };
+  const messages = [...manifest.messages];
+  let nextId = Math.max(0, ...[...manifest.memories, ...messages].map((item) => item.id)) + 1;
+  // Al actualizar un regalo se conservan los mensajes escritos en este teléfono.
+  const previous = recipient ? await readState() : null;
+  const same = (a, b) => a.name === b.name && a.body === b.body && a.created_at === b.created_at;
+  for (const message of previous?.messages || []) {
+    if (!messages.some((other) => same(other, message))) messages.push({ ...message, id: nextId++ });
+  }
+  messages.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // También se conservan sus propios recuerdos, con sus fotos y canciones.
+  const memories = [...manifest.memories];
+  for (const memory of previous?.memories || []) {
+    if (memory.mine) memories.push({ ...memory, id: nextId++ });
+  }
+  if (previous) files.push(...(await allFiles()).filter((f) => f.mine));
+  const state = { recipient, settings: manifest.settings, memories, messages, nextId };
   await transaction(['files', 'state'], 'readwrite', (tx) => {
     const store = tx.objectStore('files');
     store.clear();

@@ -23,8 +23,8 @@ function memoryCard(memory) {
     memory.special && el('p', { className: 'special', textContent: `❤️ ${memory.special}` }),
     el('div', { className: 'card-actions' },
       memory.track && el('button', { className: 'btn btn-soft btn-small', textContent: `🎵 ${memory.track.name}`, onclick: () => playTrack(memory.track.id) }),
-      state.album.admin && el('button', { className: 'btn btn-soft btn-small', textContent: '✏️ Editar', onclick: () => editMemory(memory) }),
-      state.album.admin && el('button', { className: 'btn btn-danger btn-small', textContent: '🗑 Eliminar', onclick: () => deleteMemory(memory) })));
+      (state.album.admin || memory.mine) && el('button', { className: 'btn btn-soft btn-small', textContent: '✏️ Editar', onclick: () => editMemory(memory) }),
+      (state.album.admin || memory.mine) && el('button', { className: 'btn btn-danger btn-small', textContent: '🗑 Eliminar', onclick: () => deleteMemory(memory) })));
 }
 
 export function renderTimeline() {
